@@ -1,0 +1,25 @@
+# Step 4: Dashboard and Visualization Dependencies
+# Interactive dashboard and data visualization packages
+
+# Core Dashboard Framework
+streamlit>=1.28.0
+
+# Interactive Plotting and Visualization
+plotly>=5.16.0
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# Data Processing (if not already installed)
+pandas>=2.0.0
+numpy>=1.24.0
+
+# Additional Visualization Tools
+bokeh>=3.2.0
+altair>=5.0.0
+
+# Dashboard Enhancement
+streamlit-plotly-events>=0.0.6
+streamlit-aggrid>=0.3.4
+
+# Performance and Caching
+streamlit-cache>=0.1.3

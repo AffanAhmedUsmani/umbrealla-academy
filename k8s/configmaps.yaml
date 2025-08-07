@@ -1,0 +1,551 @@
+# ConfigMap for Prometheus Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: weather-system
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: 'weather-k8s'
+        
+    rule_files:
+      - "alert_rules.yml"
+      
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+              - alertmanager-service:9093
+    
+    scrape_configs:
+      # Prometheus itself
+      - job_name: 'prometheus'
+        static_configs:
+          - targets: ['localhost:9090']
+        
+      # Weather Application
+      - job_name: 'weather-app'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - weather-system
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: weather-app
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            action: keep
+            regex: api
+          - source_labels: [__address__]
+            action: replace
+            regex: ([^:]+)(?::\d+)?
+            replacement: ${1}:8080
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: instance
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+        metrics_path: /metrics
+        scrape_interval: 30s
+        
+      # Node Exporter
+      - job_name: 'node-exporter'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - weather-system
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: node-exporter
+          - source_labels: [__meta_kubernetes_pod_host_ip]
+            target_label: __address__
+            replacement: '${1}:9100'
+          - source_labels: [__meta_kubernetes_pod_node_name]
+            target_label: node
+        
+      # Redis Exporter
+      - job_name: 'redis-exporter'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - weather-system
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: redis-exporter
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: '${1}:9121'
+            
+      # Postgres Exporter
+      - job_name: 'postgres-exporter'
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - weather-system
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: keep
+            regex: postgres-exporter
+          - source_labels: [__meta_kubernetes_pod_ip]
+            target_label: __address__
+            replacement: '${1}:9187'
+            
+      # Kubernetes API Server
+      - job_name: 'kubernetes-apiservers'
+        kubernetes_sd_configs:
+          - role: endpoints
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+            action: keep
+            regex: default;kubernetes;https
+            
+      # Kubernetes Nodes
+      - job_name: 'kubernetes-nodes'
+        kubernetes_sd_configs:
+          - role: node
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        relabel_configs:
+          - action: labelmap
+            regex: __meta_kubernetes_node_label_(.+)
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics
+            
+      # Kubernetes Pods
+      - job_name: 'kubernetes-pods'
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: true
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - action: labelmap
+            regex: __meta_kubernetes_pod_label_(.+)
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: kubernetes_namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: kubernetes_pod_name
+
+  alert_rules.yml: |
+    groups:
+      - name: weather_system_alerts
+        rules:
+          # High CPU Usage
+          - alert: HighCPUUsage
+            expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High CPU usage detected"
+              description: "CPU usage is above 80% for more than 2 minutes on {{ $labels.instance }}"
+              
+          # High Memory Usage
+          - alert: HighMemoryUsage
+            expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High memory usage detected"
+              description: "Memory usage is above 85% for more than 2 minutes on {{ $labels.instance }}"
+              
+          # High Disk Usage
+          - alert: HighDiskUsage
+            expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) * 100 > 90
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "High disk usage detected"
+              description: "Disk usage is above 90% for more than 5 minutes on {{ $labels.instance }}"
+              
+          # Application Down
+          - alert: WeatherAppDown
+            expr: up{job="weather-app"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Weather application is down"
+              description: "Weather application has been down for more than 1 minute"
+              
+          # Redis Down
+          - alert: RedisDown
+            expr: up{job="redis-exporter"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Redis is down"
+              description: "Redis has been down for more than 1 minute"
+              
+          # PostgreSQL Down
+          - alert: PostgreSQLDown
+            expr: up{job="postgres-exporter"} == 0
+            for: 1m
+            labels:
+              severity: critical
+            annotations:
+              summary: "PostgreSQL is down"
+              description: "PostgreSQL has been down for more than 1 minute"
+              
+          # High Response Time
+          - alert: HighResponseTime
+            expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 2
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High response time detected"
+              description: "95th percentile response time is above 2 seconds for more than 5 minutes"
+              
+          # High Error Rate
+          - alert: HighErrorRate
+            expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) * 100 > 5
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "High error rate detected"
+              description: "Error rate is above 5% for more than 5 minutes"
+              
+          # Redis Memory Usage
+          - alert: RedisHighMemoryUsage
+            expr: redis_memory_used_bytes / redis_memory_max_bytes * 100 > 90
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Redis high memory usage"
+              description: "Redis memory usage is above 90% for more than 5 minutes"
+              
+          # PostgreSQL Connection Usage
+          - alert: PostgreSQLHighConnections
+            expr: pg_stat_database_numbackends / pg_settings_max_connections * 100 > 80
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "PostgreSQL high connection usage"
+              description: "PostgreSQL connection usage is above 80% for more than 5 minutes"
+
+---
+# ConfigMap for Grafana Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-config
+  namespace: weather-system
+data:
+  datasources.yml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        type: prometheus
+        access: proxy
+        url: http://prometheus-service:9090
+        isDefault: true
+        editable: false
+      - name: InfluxDB
+        type: influxdb
+        access: proxy
+        url: http://influxdb-service:8086
+        database: weather-data
+        user: admin
+        password: admin123
+        editable: false
+        jsonData:
+          version: Flux
+          organization: weather-org
+          defaultBucket: weather-data
+        secureJsonData:
+          token: weather-admin-token
+
+  dashboards.yml: |
+    apiVersion: 1
+    providers:
+      - name: 'default'
+        orgId: 1
+        folder: ''
+        type: file
+        disableDeletion: false
+        updateIntervalSeconds: 10
+        allowUiUpdates: true
+        options:
+          path: /var/lib/grafana/dashboards
+
+  weather-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Weather System Overview",
+        "tags": ["weather", "monitoring"],
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "System Health",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "up{job=\"weather-app\"}",
+                "legendFormat": "App Status"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {"color": "red", "value": 0},
+                    {"color": "green", "value": 1}
+                  ]
+                }
+              }
+            },
+            "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+          },
+          {
+            "id": 2,
+            "title": "Request Rate",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "sum(rate(http_requests_total[5m]))",
+                "legendFormat": "Requests/sec"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+          },
+          {
+            "id": 3,
+            "title": "Response Time",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+                "legendFormat": "50th percentile"
+              },
+              {
+                "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))",
+                "legendFormat": "95th percentile"
+              }
+            ],
+            "gridPos": {"h": 8, "w": 24, "x": 0, "y": 8}
+          }
+        ],
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "refresh": "30s"
+      }
+    }
+
+---
+# ConfigMap for AlertManager Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: weather-system
+data:
+  alertmanager.yml: |
+    global:
+      smtp_smarthost: 'localhost:587'
+      smtp_from: 'alertmanager@weather-system.local'
+      
+    route:
+      group_by: ['alertname']
+      group_wait: 10s
+      group_interval: 10s
+      repeat_interval: 1h
+      receiver: 'web.hook'
+      routes:
+        - match:
+            severity: critical
+          receiver: 'critical-alerts'
+        - match:
+            severity: warning
+          receiver: 'warning-alerts'
+          
+    receivers:
+      - name: 'web.hook'
+        webhook_configs:
+          - url: 'http://weather-app-service:8080/api/alerts/webhook'
+            
+      - name: 'critical-alerts'
+        webhook_configs:
+          - url: 'http://weather-app-service:8080/api/alerts/webhook'
+          - url: 'http://weather-app-service:8080/api/alerts/critical'
+        # email_configs:
+        #   - to: 'admin@weather-system.local'
+        #     subject: 'CRITICAL: {{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
+        #     body: |
+        #       {{ range .Alerts }}
+        #       Alert: {{ .Annotations.summary }}
+        #       Description: {{ .Annotations.description }}
+        #       {{ end }}
+            
+      - name: 'warning-alerts'
+        webhook_configs:
+          - url: 'http://weather-app-service:8080/api/alerts/webhook'
+        # email_configs:
+        #   - to: 'team@weather-system.local'
+        #     subject: 'WARNING: {{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
+        #     body: |
+        #       {{ range .Alerts }}
+        #       Alert: {{ .Annotations.summary }}
+        #       Description: {{ .Annotations.description }}
+        #       {{ end }}
+            
+    inhibit_rules:
+      - source_match:
+          severity: 'critical'
+        target_match:
+          severity: 'warning'
+        equal: ['alertname', 'instance']
+
+---
+# ConfigMap for PostgreSQL Initialization
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: weather-system
+data:
+  init.sql: |
+    -- Enable UUID extension
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+    
+    -- Weather Stations Table
+    CREATE TABLE IF NOT EXISTS weather_stations (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        name VARCHAR(255) NOT NULL,
+        location VARCHAR(255) NOT NULL,
+        latitude DECIMAL(10, 8) NOT NULL,
+        longitude DECIMAL(11, 8) NOT NULL,
+        elevation INTEGER,
+        station_type VARCHAR(100),
+        installation_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_maintenance TIMESTAMP,
+        status VARCHAR(50) DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Weather Data Table
+    CREATE TABLE IF NOT EXISTS weather_data (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        station_id UUID REFERENCES weather_stations(id),
+        timestamp TIMESTAMP NOT NULL,
+        temperature DECIMAL(5, 2),
+        humidity DECIMAL(5, 2),
+        pressure DECIMAL(7, 2),
+        wind_speed DECIMAL(5, 2),
+        wind_direction INTEGER,
+        precipitation DECIMAL(6, 2),
+        visibility DECIMAL(6, 2),
+        uv_index DECIMAL(3, 1),
+        air_quality_index INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Weather Forecasts Table
+    CREATE TABLE IF NOT EXISTS weather_forecasts (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        station_id UUID REFERENCES weather_stations(id),
+        forecast_time TIMESTAMP NOT NULL,
+        target_time TIMESTAMP NOT NULL,
+        temperature DECIMAL(5, 2),
+        humidity DECIMAL(5, 2),
+        pressure DECIMAL(7, 2),
+        wind_speed DECIMAL(5, 2),
+        wind_direction INTEGER,
+        precipitation_probability DECIMAL(5, 2),
+        conditions VARCHAR(100),
+        confidence_score DECIMAL(3, 2),
+        model_version VARCHAR(50),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Alerts Table
+    CREATE TABLE IF NOT EXISTS weather_alerts (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        station_id UUID REFERENCES weather_stations(id),
+        alert_type VARCHAR(100) NOT NULL,
+        severity VARCHAR(50) NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        start_time TIMESTAMP NOT NULL,
+        end_time TIMESTAMP,
+        status VARCHAR(50) DEFAULT 'active',
+        acknowledged BOOLEAN DEFAULT FALSE,
+        acknowledged_by VARCHAR(255),
+        acknowledged_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Model Performance Table
+    CREATE TABLE IF NOT EXISTS model_performance (
+        id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+        model_name VARCHAR(100) NOT NULL,
+        version VARCHAR(50) NOT NULL,
+        evaluation_date TIMESTAMP NOT NULL,
+        metric_name VARCHAR(100) NOT NULL,
+        metric_value DECIMAL(10, 6) NOT NULL,
+        dataset_size INTEGER,
+        training_duration INTEGER,
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    -- Indexes for performance
+    CREATE INDEX IF NOT EXISTS idx_weather_data_station_timestamp ON weather_data(station_id, timestamp);
+    CREATE INDEX IF NOT EXISTS idx_weather_data_timestamp ON weather_data(timestamp);
+    CREATE INDEX IF NOT EXISTS idx_forecasts_station_target ON weather_forecasts(station_id, target_time);
+    CREATE INDEX IF NOT EXISTS idx_alerts_station_status ON weather_alerts(station_id, status);
+    CREATE INDEX IF NOT EXISTS idx_model_performance_name_version ON model_performance(model_name, version);
+    
+    -- Insert sample data
+    INSERT INTO weather_stations (name, location, latitude, longitude, elevation, station_type) VALUES
+    ('Central Park Station', 'New York, NY', 40.785091, -73.968285, 42, 'urban'),
+    ('Golden Gate Station', 'San Francisco, CA', 37.819929, -122.478255, 67, 'coastal'),
+    ('Rocky Mountain Station', 'Denver, CO', 39.739236, -104.990251, 1609, 'mountain'),
+    ('Desert Station', 'Phoenix, AZ', 33.448457, -112.073844, 331, 'desert'),
+    ('Great Lakes Station', 'Chicago, IL', 41.878113, -87.629798, 181, 'lakefront')
+    ON CONFLICT DO NOTHING;

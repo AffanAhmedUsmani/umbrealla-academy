@@ -1,0 +1,425 @@
+# Security and Authentication Configuration for Weather System
+
+# Service Account for Weather Application
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: weather-app-sa
+  namespace: weather-system
+automountServiceAccountToken: true
+
+---
+# ClusterRole for Weather Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: weather-app-role
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services", "endpoints"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["metrics.k8s.io"]
+  resources: ["pods", "nodes"]
+  verbs: ["get", "list"]
+
+---
+# ClusterRoleBinding for Weather Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: weather-app-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: weather-app-role
+subjects:
+- kind: ServiceAccount
+  name: weather-app-sa
+  namespace: weather-system
+
+---
+# NetworkPolicy for Weather System
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: weather-system-netpol
+  namespace: weather-system
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow ingress from other pods in the same namespace
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: weather-system
+  # Allow ingress from nginx-ingress namespace
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: nginx-ingress
+  # Allow external traffic to weather-app
+  - from: []
+    ports:
+    - protocol: TCP
+      port: 8080
+    - protocol: TCP
+      port: 8765
+    - protocol: TCP
+      port: 8888
+  egress:
+  # Allow all egress (can be restricted further based on requirements)
+  - {}
+
+---
+# PodSecurityPolicy for Weather System
+apiVersion: policy/v1beta1
+kind: PodSecurityPolicy
+metadata:
+  name: weather-system-psp
+spec:
+  privileged: false
+  allowPrivilegeEscalation: false
+  requiredDropCapabilities:
+    - ALL
+  volumes:
+    - 'configMap'
+    - 'emptyDir'
+    - 'projected'
+    - 'secret'
+    - 'downwardAPI'
+    - 'persistentVolumeClaim'
+  runAsUser:
+    rule: 'MustRunAsNonRoot'
+  seLinux:
+    rule: 'RunAsAny'
+  fsGroup:
+    rule: 'RunAsAny'
+
+---
+# Secret for TLS Certificates
+apiVersion: v1
+kind: Secret
+metadata:
+  name: weather-tls
+  namespace: weather-system
+type: kubernetes.io/tls
+data:
+  tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCi4uLgotLS0tLUVORCBDRVJUSUZJQ0FURS0tLS0t  # Base64 encoded certificate
+  tls.key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCi4uLgotLS0tLUVORCBQUklWQVRFIEtFWS0tLS0t  # Base64 encoded private key
+
+---
+# Secret for API Keys and Tokens
+apiVersion: v1
+kind: Secret
+metadata:
+  name: weather-api-keys
+  namespace: weather-system
+type: Opaque
+data:
+  jwt-secret: c3VwZXItc2VjcmV0LWp3dC1rZXktZm9yLXdlYXRoZXItc3lzdGVt  # super-secret-jwt-key-for-weather-system
+  api-key: YWRtaW4ta2V5LWZvci13ZWF0aGVyLWFwaQ==  # admin-key-for-weather-api
+  encryption-key: ZW5jcnlwdGlvbi1rZXktZm9yLWRhdGEtYXQtcmVzdA==  # encryption-key-for-data-at-rest
+
+---
+# ConfigMap for Security Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-config
+  namespace: weather-system
+data:
+  security.yaml: |
+    security:
+      authentication:
+        enabled: true
+        jwt:
+          expiration: 3600  # 1 hour
+          refresh_expiration: 86400  # 24 hours
+        api_key:
+          enabled: true
+          header: "X-API-Key"
+      authorization:
+        enabled: true
+        default_role: "user"
+        roles:
+          admin:
+            permissions:
+              - "read:all"
+              - "write:all"
+              - "delete:all"
+              - "admin:system"
+          operator:
+            permissions:
+              - "read:all"
+              - "write:data"
+              - "write:alerts"
+          user:
+            permissions:
+              - "read:data"
+              - "read:forecasts"
+      rate_limiting:
+        enabled: true
+        requests_per_minute: 100
+        burst: 10
+      cors:
+        enabled: true
+        allowed_origins:
+          - "https://weather.local"
+          - "https://localhost:3000"
+        allowed_methods:
+          - "GET"
+          - "POST"
+          - "PUT"
+          - "DELETE"
+          - "OPTIONS"
+        allowed_headers:
+          - "Content-Type"
+          - "Authorization"
+          - "X-API-Key"
+      ssl:
+        enabled: true
+        cert_file: "/etc/ssl/certs/tls.crt"
+        key_file: "/etc/ssl/private/tls.key"
+        min_version: "TLS1.2"
+
+---
+# ConfigMap for OAuth2 Proxy Configuration (if using external auth)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oauth2-proxy-config
+  namespace: weather-system
+data:
+  oauth2_proxy.cfg: |
+    # OAuth2 Proxy Configuration
+    http_address = "0.0.0.0:4180"
+    https_address = "0.0.0.0:4443"
+    
+    # Upstream configuration
+    upstreams = [
+      "http://weather-app-service:8080"
+    ]
+    
+    # Provider configuration (example with Google)
+    provider = "google"
+    client_id = "your-google-client-id"
+    client_secret = "your-google-client-secret"
+    
+    # Session configuration
+    cookie_secure = true
+    cookie_httponly = true
+    cookie_samesite = "lax"
+    cookie_expire = "1h"
+    cookie_refresh = "30m"
+    
+    # Security headers
+    set_xauthrequest = true
+    set_authorization_header = true
+    pass_authorization_header = true
+    pass_access_token = true
+    pass_user_headers = true
+    
+    # Email domain restrictions
+    email_domains = [
+      "yourcompany.com"
+    ]
+    
+    # Whitelist specific emails
+    authenticated_emails_file = "/etc/oauth2-proxy/emails.txt"
+
+---
+# Deployment for OAuth2 Proxy (Optional)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  namespace: weather-system
+  labels:
+    app: oauth2-proxy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app: oauth2-proxy
+    spec:
+      serviceAccountName: weather-app-sa
+      containers:
+      - name: oauth2-proxy
+        image: quay.io/oauth2-proxy/oauth2-proxy:v7.4.0
+        ports:
+        - containerPort: 4180
+          name: http
+        - containerPort: 4443
+          name: https
+        args:
+        - --config=/etc/oauth2-proxy/oauth2_proxy.cfg
+        volumeMounts:
+        - name: oauth2-config
+          mountPath: /etc/oauth2-proxy
+        - name: tls-certs
+          mountPath: /etc/ssl/certs
+          readOnly: true
+        - name: tls-private
+          mountPath: /etc/ssl/private
+          readOnly: true
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "100m"
+        livenessProbe:
+          httpGet:
+            path: /ping
+            port: 4180
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ping
+            port: 4180
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 2000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+      volumes:
+      - name: oauth2-config
+        configMap:
+          name: oauth2-proxy-config
+      - name: tls-certs
+        secret:
+          secretName: weather-tls
+          items:
+          - key: tls.crt
+            path: tls.crt
+      - name: tls-private
+        secret:
+          secretName: weather-tls
+          items:
+          - key: tls.key
+            path: tls.key
+
+---
+# Service for OAuth2 Proxy
+apiVersion: v1
+kind: Service
+metadata:
+  name: oauth2-proxy-service
+  namespace: weather-system
+  labels:
+    app: oauth2-proxy
+spec:
+  selector:
+    app: oauth2-proxy
+  ports:
+  - name: http
+    port: 4180
+    targetPort: 4180
+  - name: https
+    port: 4443
+    targetPort: 4443
+  type: ClusterIP
+
+---
+# Updated Ingress with Authentication
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: weather-ingress-auth
+  namespace: weather-system
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: "https://oauth2-proxy-service.weather-system.svc.cluster.local:4180/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "https://oauth2-proxy-service.weather-system.svc.cluster.local:4180/oauth2/start?rd=$escaped_request_uri"
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Access-Token"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - weather.local
+    secretName: weather-tls
+  rules:
+  - host: weather.local
+    http:
+      paths:
+      # Public endpoints (no auth required)
+      - path: /api/health
+        pathType: Prefix
+        backend:
+          service:
+            name: weather-app-service
+            port:
+              number: 8080
+      - path: /api/public
+        pathType: Prefix
+        backend:
+          service:
+            name: weather-app-service
+            port:
+              number: 8080
+      # OAuth2 Proxy endpoints
+      - path: /oauth2
+        pathType: Prefix
+        backend:
+          service:
+            name: oauth2-proxy-service
+            port:
+              number: 4180
+      # Protected endpoints (auth required)
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: weather-app-service
+            port:
+              number: 8080
+      - path: /ws
+        pathType: Prefix
+        backend:
+          service:
+            name: weather-app-service
+            port:
+              number: 8765
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: weather-app-service
+            port:
+              number: 8888
+
+---
+# ClusterIssuer for Let's Encrypt (if using cert-manager)
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@weather-system.local
+    privateKeySecretRef:
+      name: letsencrypt-prod
+    solvers:
+    - http01:
+        ingress:
+          class: nginx

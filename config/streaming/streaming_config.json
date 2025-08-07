@@ -1,0 +1,45 @@
+{
+  "pipeline": {
+    "polling_interval": 1.0,
+    "batch_size": 50,
+    "buffer_size": 5000,
+    "anomaly_threshold": 2.5,
+    "enable_websocket_streaming": true,
+    "websocket_port": 8765,
+    "enable_http_api": true,
+    "http_port": 8080
+  },
+  "message_broker": {
+    "use_redis": false,
+    "redis_url": "redis://localhost:6379",
+    "max_queue_size": 10000,
+    "worker_threads": 2
+  },
+  "dashboard": {
+    "port": 8888,
+    "enable_browser_open": true,
+    "max_clients": 100,
+    "data_retention_hours": 24
+  },
+  "sensors": {
+    "simulation_enabled": true,
+    "sensor_count": 5,
+    "data_frequency": 1.0,
+    "anomaly_injection_rate": 0.02
+  },
+  "alerts": {
+    "enabled": true,
+    "cooldown_seconds": 300,
+    "severity_levels": [
+      "info",
+      "warning",
+      "error",
+      "critical"
+    ],
+    "notifications": {
+      "email": false,
+      "webhook": false,
+      "dashboard": true
+    }
+  }
+}

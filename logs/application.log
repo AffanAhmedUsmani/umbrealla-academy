@@ -1,0 +1,30 @@
+2025-07-30 22:39:02,570 - weather.test - INFO - run_all_tests:53 - ======================================================================
+2025-07-30 22:39:02,609 - weather.test - INFO - _print_test_results:461 - 
+======================================================================
+2025-07-30 22:39:02,616 - weather.test - INFO - _print_test_results:463 - ======================================================================
+2025-07-30 22:39:02,616 - weather.test - INFO - _print_test_results:479 -     No API keys configured. Please add API keys to .env file
+2025-07-30 22:39:02,616 - weather.test - INFO - _print_test_results:486 -     • openweather_configured: False
+2025-07-30 22:39:02,616 - weather.test - INFO - _print_test_results:486 -     • weatherapi_configured: False
+2025-07-30 22:39:02,639 - weather.test - INFO - _print_test_results:479 -     API manager not initialized
+2025-07-30 22:39:02,642 - weather.test - INFO - _print_test_results:479 -     Data validation test failed: 2 validation errors for WeatherReading
+metrics
+  Input should be a valid dictionary or instance of WeatherMetrics [type=model_type, input_value=<__main__. object at 0x000001BBDA043050>, input_type=]
+    For further information visit https://errors.pydantic.dev/2.11/v/model_type
+wind
+  Input should be a valid dictionary or instance of WindData [type=model_type, input_value=<__main__. object at 0x000001BBDA1DA990>, input_type=]
+    For further information visit https://errors.pydantic.dev/2.11/v/model_type
+2025-07-30 22:39:02,642 - weather.test - INFO - _print_test_results:486 -     • error: 2 validation errors for WeatherReading
+metrics
+  Input should be a valid dictionary or instance of WeatherMetrics [type=model_type, input_value=<__main__. object at 0x000001BBDA043050>, input_type=]
+    For further information visit https://errors.pydantic.dev/2.11/v/model_type
+wind
+  Input should be a valid dictionary or instance of WindData [type=model_type, input_value=<__main__. object at 0x000001BBDA1DA990>, input_type=]
+    For further information visit https://errors.pydantic.dev/2.11/v/model_type
+2025-07-30 22:39:02,648 - weather.test - INFO - _print_test_results:479 -     Collection service test failed: No weather API clients available. Please configure API keys.
+2025-07-30 22:39:02,648 - weather.test - INFO - _print_test_results:486 -     • error: No weather API clients available. Please configure API keys.
+2025-07-30 22:39:02,663 - weather.test - INFO - _print_test_results:479 -     API manager not available for quality test
+2025-07-30 22:39:02,673 - weather.test - INFO - _print_test_results:479 -     End-to-end pipeline test failed: No weather API clients available. Please configure API keys.
+2025-07-30 22:39:02,673 - weather.test - INFO - _print_test_results:486 -     • error: No weather API clients available. Please configure API keys.
+2025-07-30 22:39:02,674 - weather.test - INFO - _print_test_results:489 - 
+----------------------------------------------------------------------
+2025-07-30 22:39:02,685 - weather.test - INFO - _print_test_results:497 - ----------------------------------------------------------------------

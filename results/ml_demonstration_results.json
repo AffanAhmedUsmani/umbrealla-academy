@@ -1,0 +1,44 @@
+{
+  "timestamp": "2025-07-31T01:25:47.002889",
+  "data_samples": 2000,
+  "features_created": 13,
+  "train_samples": 1465,
+  "test_samples": 367,
+  "train_metrics": {
+    "mae": 0.7250478564434706,
+    "mse": 0.9252897739626949,
+    "rmse": 0.9619198375970291,
+    "r2": 0.9867690182023973
+  },
+  "test_metrics": {
+    "mae": 0.8845623996331848,
+    "mse": 1.5501112855634567,
+    "rmse": 1.2450346523544864,
+    "r2": 0.9726767107491081
+  },
+  "feature_names": [
+    "hour_sin",
+    "hour_cos",
+    "day_sin",
+    "day_cos",
+    "temp_lag_1",
+    "temp_lag_24",
+    "temp_lag_168",
+    "temp_ma_6",
+    "temp_ma_24",
+    "humidity",
+    "pressure",
+    "wind_speed",
+    "temp_humidity"
+  ],
+  "packages_available": {
+    "numpy": true,
+    "pandas": true,
+    "sklearn": true,
+    "tensorflow": true,
+    "prophet": true,
+    "xgboost": true,
+    "matplotlib": true,
+    "plotly": true
+  }
+}

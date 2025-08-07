@@ -1,0 +1,12 @@
+{
+  "development": {
+    "log_level": "INFO",
+    "debug": true,
+    "auto_reload": true
+  },
+  "production": {
+    "log_level": "WARNING",
+    "debug": false,
+    "auto_reload": false
+  }
+}

@@ -1,0 +1,44 @@
+{
+    "ml_settings": {
+        "default_model": "prophet",
+        "enable_gpu": false,
+        "random_seed": 42,
+        "cross_validation_folds": 5,
+        "test_size_ratio": 0.2,
+        "validation_size_ratio": 0.1
+    },
+    "training_settings": {
+        "max_training_time": 3600,
+        "early_stopping_patience": 10,
+        "hyperparameter_trials": 50,
+        "enable_feature_selection": true,
+        "feature_selection_threshold": 0.01
+    },
+    "model_settings": {
+        "lstm": {
+            "sequence_length": 24,
+            "hidden_units": 50,
+            "dropout_rate": 0.2,
+            "epochs": 100,
+            "batch_size": 32
+        },
+        "prophet": {
+            "seasonality_mode": "multiplicative",
+            "yearly_seasonality": true,
+            "weekly_seasonality": true,
+            "daily_seasonality": false
+        },
+        "xgboost": {
+            "n_estimators": 100,
+            "max_depth": 6,
+            "learning_rate": 0.1,
+            "subsample": 0.8
+        }
+    },
+    "monitoring_settings": {
+        "enable_monitoring": true,
+        "monitoring_interval": 3600,
+        "performance_threshold": 0.05,
+        "enable_alerts": true
+    }
+}
